@@ -1,0 +1,38 @@
+{
+  "name": "danimediatech-macos",
+  "version": "3.9.0",
+  "description": "DaniMediaTech pour macOS",
+  "author": "DaniTech",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "build:mas": "electron-builder --mac mas --universal"
+  },
+  "build": {
+    "appId": "fr.danitech.media.macos",
+    "productName": "DaniMediaTech",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.js",
+      "assets/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "icon": "assets/icon.png",
+      "category": "public.app-category.entertainment",
+      "target": "mas"
+    },
+    "mas": {
+      "type": "distribution",
+      "entitlements": "build/entitlements.mas.plist",
+      "entitlementsInherit": "build/entitlements.mas.inherit.plist"
+    }
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  }
+}

@@ -1,0 +1,140 @@
+name: DaniMediaTech macOS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Import Apple certificates
+        env:
+          APP_CERT: ${{ secrets.MAC_APP_P12_BASE64 }}
+          INSTALLER_CERT: ${{ secrets.MAC_INSTALLER_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          PROFILE: ${{ secrets.MAC_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          PASSWORD=$(openssl rand -hex 32)
+
+          echo "$APP_CERT" | base64 -D > "$RUNNER_TEMP/app.p12"
+          echo "$INSTALLER_CERT" | base64 -D > "$RUNNER_TEMP/installer.p12"
+          echo "$PROFILE" | base64 -D > build/mac.provisionprofile
+
+          security create-keychain -p "$PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$PASSWORD" "$KEYCHAIN"
+
+          security import "$RUNNER_TEMP/app.p12" \
+            -k "$KEYCHAIN" -P "$CERT_PASSWORD" \
+            -T /usr/bin/codesign
+
+          security import "$RUNNER_TEMP/installer.p12" \
+            -k "$KEYCHAIN" -P "$CERT_PASSWORD" \
+            -T /usr/bin/productbuild
+
+          security list-keychains -d user -s "$KEYCHAIN"
+          security default-keychain -d user -s "$KEYCHAIN"
+
+          security set-key-partition-list \
+            -S apple-tool:,apple:,codesign: \
+            -s -k "$PASSWORD" "$KEYCHAIN"
+
+          security find-identity -v
+
+      - name: Configure macOS signing
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          node <<'JS'
+          const fs = require('fs');
+          const p = require('./package.json');
+          p.build.mac.forceCodeSigning = true;
+          p.build.mac.buildNumber = process.env.GITHUB_RUN_NUMBER;
+          p.build.mas.provisioningProfile = 'build/mac.provisionprofile';
+          p.build.mas.identity = 'Gourieh Daniel';
+          fs.writeFileSync('package.json', JSON.stringify(p, null, 2));
+          JS
+
+          /usr/libexec/PlistBuddy \
+            -c "Add :com.apple.developer.team-identifier string $TEAM_ID" \
+            build/entitlements.mas.plist
+
+          /usr/libexec/PlistBuddy \
+            -c "Add :com.apple.application-identifier string $TEAM_ID.fr.danitech.media.macos" \
+            build/entitlements.mas.plist
+
+          /usr/libexec/PlistBuddy \
+            -c "Add :com.apple.security.application-groups array" \
+            build/entitlements.mas.plist
+
+          /usr/libexec/PlistBuddy \
+            -c "Add :com.apple.security.application-groups:0 string $TEAM_ID.fr.danitech.media.macos" \
+            build/entitlements.mas.plist
+
+      - name: Build universal macOS
+        run: npm run build:mas
+
+      - name: Verify package
+        run: |
+          PKG=$(find release -name '*.pkg' -print -quit)
+          test -n "$PKG"
+          pkgutil --check-signature "$PKG"
+
+      - name: Save signed package
+        uses: actions/upload-artifact@v4
+        with:
+          name: DaniMediaTech-macOS-PKG
+          path: release/**/*.pkg
+          if-no-files-found: error
+
+      - name: Upload to TestFlight
+        env:
+          ASC_KEY: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+
+          echo "$ASC_KEY" | base64 -D \
+            > "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+
+          chmod 600 "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+
+          PKG=$(find release -name '*.pkg' -print -quit)
+
+          xcrun altool --upload-app \
+            --type macos \
+            --file "$PKG" \
+            --apiKey "$ASC_KEY_ID" \
+            --apiIssuer "$ASC_ISSUER_ID"
+
+      - name: Cleanup credentials
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/app.p12"
+          rm -f "$RUNNER_TEMP/installer.p12"
+          rm -f build/mac.provisionprofile
+          rm -rf "$HOME/.appstoreconnect/private_keys"
+          security delete-keychain "$RUNNER_TEMP/build.keychain-db" || true
