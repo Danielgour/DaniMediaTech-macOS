@@ -69,7 +69,9 @@ jobs:
           const fs = require('fs');
           const p = require('./package.json');
           p.build.forceCodeSigning = true;
-          p.build.buildNumber = process.env.GITHUB_RUN_NUMBER;
+          p.build.buildVersion = process.env.GITHUB_RUN_NUMBER;
+          delete p.build.buildNumber;
+          p.build.mac.icon = 'assets/icon.icns';
           p.build.mas.provisioningProfile = 'build/mac.provisionprofile';
           p.build.mas.identity = 'Gourieh Daniel';
           fs.writeFileSync('package.json', JSON.stringify(p, null, 2));
@@ -90,6 +92,29 @@ jobs:
           /usr/libexec/PlistBuddy \
             -c "Add :com.apple.security.application-groups:0 string $TEAM_ID.fr.danitech.media.macos" \
             build/entitlements.mas.plist
+
+      - name: Generate Apple ICNS icon
+        run: |
+          set -euo pipefail
+
+          mkdir -p assets/AppIcon.iconset
+
+          for SIZE in 16 32 128 256 512; do
+            DOUBLE=$((SIZE * 2))
+
+            sips -z "$SIZE" "$SIZE" assets/icon.png \
+              --out "assets/AppIcon.iconset/icon_${SIZE}x${SIZE}.png"
+
+            sips -z "$DOUBLE" "$DOUBLE" assets/icon.png \
+              --out "assets/AppIcon.iconset/icon_${SIZE}x${SIZE}@2x.png"
+          done
+
+          iconutil -c icns assets/AppIcon.iconset \
+            -o assets/icon.icns
+
+          test -s assets/icon.icns
+
+          rm -rf assets/AppIcon.iconset
 
       - name: Build universal macOS
         run: npm run build:mas
