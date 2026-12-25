@@ -68,8 +68,8 @@ jobs:
           node <<'JS'
           const fs = require('fs');
           const p = require('./package.json');
-          p.build.mac.forceCodeSigning = true;
-          p.build.mac.buildNumber = process.env.GITHUB_RUN_NUMBER;
+          p.build.forceCodeSigning = true;
+          p.build.buildNumber = process.env.GITHUB_RUN_NUMBER;
           p.build.mas.provisioningProfile = 'build/mac.provisionprofile';
           p.build.mas.identity = 'Gourieh Daniel';
           fs.writeFileSync('package.json', JSON.stringify(p, null, 2));
