@@ -1,6 +1,6 @@
 const { app, BrowserWindow, Menu, session } = require('electron');
 
-const BASE = 'https://media.danitech.fr';
+const BASE = 'https://media.danovex.ch';
 let win;
 
 function createWindow() {
